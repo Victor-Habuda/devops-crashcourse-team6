@@ -1,0 +1,9 @@
+creation_rules:
+  - path_regex: secrets/terraform\.sops\.env$
+    age: >-
+      age1ajqfkjh9gajy76ly86e6amwuz78f5jq9g6dmvhjmx0mfkyx27qkqexmnne
+
+  - path_regex: secrets/ansible\.sops\.yaml$
+    age: >-
+      age1ajqfkjh9gajy76ly86e6amwuz78f5jq9g6dmvhjmx0mfkyx27qkqexmnne,
+      age1lxau23zepl3fcryhvu2j76wsxr0zdyxyjctrzq3jxtjlws7094lqf427lq
