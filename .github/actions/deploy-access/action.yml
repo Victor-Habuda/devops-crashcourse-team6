@@ -1,0 +1,50 @@
+name: Deploy access
+description: >-
+  Install sops, decrypt secrets/ansible.sops.yaml with the SOPS_AGE_KEY secret,
+  mask every value in logs, and write the deployer SSH key and known hosts.
+
+inputs:
+  sops-age-key:
+    description: age private key (pass secrets.SOPS_AGE_KEY)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install sops
+      shell: bash
+      env:
+        SOPS_VERSION: v3.13.3
+        SOPS_SHA256: e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b
+      run: |
+        curl -fsSL -o /tmp/sops "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64"
+        echo "${SOPS_SHA256}  /tmp/sops" | sha256sum --check --quiet
+        sudo install -m 0755 /tmp/sops /usr/local/bin/sops && rm /tmp/sops
+
+    - name: Decrypt secrets and set up SSH
+      shell: bash
+      env:
+        SOPS_AGE_KEY: ${{ inputs.sops-age-key }}
+      run: |
+        if [[ -z $SOPS_AGE_KEY ]]; then
+          echo "::error::Secret SOPS_AGE_KEY is not set."
+          exit 1
+        fi
+        sed -n 's/^\(.\+\)$/::add-mask::\1/p' <<< "$SOPS_AGE_KEY"
+
+        install -d -m 700 ~/.config/sops/age
+        (umask 077; printf '%s\n' "$SOPS_AGE_KEY" > ~/.config/sops/age/keys.txt)
+
+        secrets=$(sops decrypt --output-type json secrets/ansible.sops.yaml)
+        jq -r '.[] | strings | split("\n")[] | select(length > 0) | "::add-mask::" + .' <<< "$secrets"
+
+        missing=$(jq -r '["deploy_ssh_key", "deploy_known_hosts", "deploy_host"] - (to_entries | map(select(.value != "") | .key)) | join(", ")' <<< "$secrets")
+        if [[ -n $missing ]]; then
+          echo "::error::Missing in secrets/ansible.sops.yaml: $missing"
+          exit 1
+        fi
+
+        install -d -m 700 ~/.ssh
+        (umask 077; jq -j .deploy_ssh_key <<< "$secrets" > ~/.ssh/deployer)
+        jq -r .deploy_known_hosts <<< "$secrets" > ~/.ssh/known_hosts
+        echo "DEPLOY_HOST=$(jq -r .deploy_host <<< "$secrets")" >> "$GITHUB_ENV"
