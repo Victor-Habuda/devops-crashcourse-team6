@@ -18,7 +18,6 @@ export const generateUser = async (): Promise<RegisteredUser> =>
     username: randFullName(),
     email: randEmail(),
     password: randPassword(),
-    image: 'https://api.realworld.io/images/demo-avatar.png',
     demo: true,
   });
 
