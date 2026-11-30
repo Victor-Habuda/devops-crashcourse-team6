@@ -1,0 +1,16 @@
+(common) {
+	tls internal
+	encode zstd gzip
+}
+
+app.{{ domain }} {
+	import common
+	reverse_proxy frontend:80
+}
+{% for name, upstream in monitoring_upstreams.items() %}
+
+{{ name }}.{{ domain }} {
+	import common
+	reverse_proxy {{ upstream }}
+}
+{% endfor %}

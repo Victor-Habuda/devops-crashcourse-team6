@@ -1,0 +1,25 @@
+domain: "{{ sops_secrets.domain }}"
+deploy_dir: /srv/realworld
+
+repo_root: "{{ inventory_dir }}/.."
+
+ansible_host: "{{ lookup('community.sops.sops', repo_root + '/secrets/ansible.sops.yaml', extract='[\"deploy_host\"]') }}"
+ansible_user: admin
+ansible_ssh_private_key_file: "{{ repo_root }}/terraform/ssh/admin"
+
+postgres_user: rworld_user
+postgres_db: rworld_db
+
+postgres_password: "{{ sops_secrets.postgres_password }}"
+jwt_secret: "{{ sops_secrets.jwt_secret }}"
+grafana_admin_password: "{{ sops_secrets.grafana_admin_password }}"
+discord_webhook_url: "{{ sops_secrets.discord_webhook_url }}"
+
+monitoring_upstreams:
+  grafana: monitoring-grafana:3000
+  prometheus: monitoring-prometheus:9090
+  alertmanager: monitoring-alertmanager:9093
+  cadvisor: monitoring-cadvisor:8080
+  node-exporter: monitoring-node-exporter:9100
+  blackbox: monitoring-blackbox-exporter:9115
+  postgres-exporter: monitoring-postgres-exporter:9187

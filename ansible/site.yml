@@ -1,0 +1,179 @@
+- name: Configure server and deploy
+  hosts: servers
+  become: true
+
+  pre_tasks:
+    - name: Decrypt secrets
+      tags: always
+      ansible.builtin.set_fact:
+        sops_secrets: "{{ lookup('community.sops.sops', repo_root + '/secrets/ansible.sops.yaml') | from_yaml }}"
+      no_log: true
+
+  handlers:
+    - name: Reload Caddy
+      ansible.builtin.command: docker compose exec -T caddy caddy reload -c /etc/caddy/Caddyfile
+      args:
+        chdir: "{{ deploy_dir }}/proxy"
+
+  tasks:
+    - name: Remove conflicting Docker/Podman packages
+      tags: setup
+      ansible.builtin.dnf:
+        name:
+          - docker
+          - docker-client
+          - docker-client-latest
+          - docker-common
+          - docker-latest
+          - docker-latest-logrotate
+          - docker-logrotate
+          - docker-engine
+          - podman
+          - runc
+        state: absent
+
+    - name: Install dnf-plugins-core
+      tags: setup
+      ansible.builtin.dnf:
+        name: dnf-plugins-core
+        state: present
+
+    - name: Add Docker CE repository
+      tags: setup
+      ansible.builtin.command: dnf config-manager --add-repo https://download.docker.com/linux/alma/docker-ce.repo
+      args:
+        creates: /etc/yum.repos.d/docker-ce.repo
+
+    - name: Import Docker GPG key
+      tags: setup
+      ansible.builtin.rpm_key:
+        key: https://download.docker.com/linux/alma/gpg
+        fingerprint: 060A 61C5 1B55 8A7F 742B 77AA C52F EB6B 621E 9F35
+        state: present
+
+    - name: Install Docker Engine and plugins
+      tags: setup
+      ansible.builtin.dnf:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+    - name: Install extra kernel modules
+      tags: setup
+      ansible.builtin.dnf:
+        name: kernel-modules-extra
+        state: present
+
+    - name: Check whether a reboot is required
+      tags: setup
+      ansible.builtin.command: dnf needs-restarting -r
+      register: reboot_hint
+      changed_when: false
+      failed_when: reboot_hint.rc not in [0, 1]
+
+    - name: Reboot if required
+      tags: setup
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: reboot_hint.rc == 1
+
+    - name: Enable and start Docker
+      tags: setup
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create proxy config directory
+      tags: deploy
+      ansible.builtin.file:
+        path: "{{ deploy_dir }}/proxy/conf"
+        state: directory
+        mode: "0755"
+
+    - name: Write .env
+      tags: deploy
+      ansible.builtin.template:
+        src: templates/env.j2
+        dest: "{{ deploy_dir }}/.env"
+        mode: "0600"
+
+    - name: Copy app compose file
+      tags: deploy
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/docker-compose.ghcr.yml"
+        dest: "{{ deploy_dir }}/docker-compose.ghcr.yml"
+        mode: "0644"
+
+    - name: Copy monitoring config
+      tags: deploy
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/monitoring"
+        dest: "{{ deploy_dir }}/"
+        mode: preserve
+        directory_mode: "0755"
+
+    - name: Copy proxy compose file
+      tags: deploy
+      ansible.builtin.copy:
+        src: "{{ repo_root }}/proxy/docker-compose.yml"
+        dest: "{{ deploy_dir }}/proxy/docker-compose.yml"
+        mode: "0644"
+
+    - name: Write Caddyfile
+      tags: deploy
+      ansible.builtin.template:
+        src: templates/Caddyfile.j2
+        dest: "{{ deploy_dir }}/proxy/conf/Caddyfile"
+        mode: "0644"
+      notify: Reload Caddy
+
+    - name: Start app
+      tags: deploy
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}"
+        files: [docker-compose.ghcr.yml]
+        pull: always
+        remove_orphans: true
+        wait: true
+        wait_timeout: 180
+
+    - name: Start monitoring
+      tags: deploy
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}/monitoring"
+        files: [docker-compose.monitoring.yml]
+        env_files: ["{{ deploy_dir }}/.env"]
+        pull: always
+        remove_orphans: true
+
+    - name: Set Grafana admin password
+      tags: deploy
+      ansible.builtin.command:
+        argv: [docker, exec, monitoring-grafana, grafana, cli, admin, reset-admin-password, "{{ grafana_admin_password }}"]
+      register: grafana_password_reset
+      retries: 10
+      delay: 5
+      until: grafana_password_reset.rc == 0
+      changed_when: false
+      no_log: true
+
+    - name: Start proxy
+      tags: deploy
+      community.docker.docker_compose_v2:
+        project_src: "{{ deploy_dir }}/proxy"
+        pull: always
+
+    - name: Apply Caddyfile changes
+      tags: deploy
+      ansible.builtin.meta: flush_handlers
+
+    - name: Remove dangling images
+      tags: deploy
+      ansible.builtin.command: docker image prune -f
+      register: image_prune
+      changed_when: "'Total reclaimed space: 0B' not in image_prune.stdout"
