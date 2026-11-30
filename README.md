@@ -1,6 +1,3 @@
-- docker compose up --build -d
-- http://localhost:4200
-
 ## Deployment from GitHub Container Registry (GHCR)
 
 The project supports two Docker Compose workflows:
