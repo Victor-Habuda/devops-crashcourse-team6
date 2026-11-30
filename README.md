@@ -84,3 +84,9 @@ docker compose --env-file .env -f monitoring/docker-compose.monitoring.yml ps
 
 ```bash
 docker compose --env-file .env -f monitoring/docker-compose.monitoring.yml down
+```
+
+## Backend and frontend
+- Frontend: taken from https://github.com/realworld-apps/angular-realworld-example-app
+- Backend taken from https://github.com/gothinkster/node-express-realworld-example-app/tree/master
+
