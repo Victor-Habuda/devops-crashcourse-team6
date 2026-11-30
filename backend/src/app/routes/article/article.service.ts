@@ -5,41 +5,18 @@ import profileMapper from '../profile/profile.utils';
 import articleMapper from './article.mapper';
 import { Tag } from '../tag/tag.model';
 
-const buildFindAllQuery = (query: any, id: number | undefined) => {
+const buildFindAllQuery = (query: any) => {
   const queries: any = [];
-  const orAuthorQuery = [];
-  const andAuthorQuery = [];
-
-  orAuthorQuery.push({
-    demo: {
-      equals: true,
-    },
-  });
-
-  if (id) {
-    orAuthorQuery.push({
-      id: {
-        equals: id,
-      },
-    });
-  }
 
   if ('author' in query) {
-    andAuthorQuery.push({
-      username: {
-        equals: query.author,
+    queries.push({
+      author: {
+        username: {
+          equals: query.author,
+        },
       },
     });
   }
-
-  const authorQuery = {
-    author: {
-      OR: orAuthorQuery,
-      AND: andAuthorQuery,
-    },
-  };
-
-  queries.push(authorQuery);
 
   if ('tag' in query) {
     queries.push({
@@ -67,7 +44,7 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
 };
 
 export const getArticles = async (query: any, id?: number) => {
-  const andQueries = buildFindAllQuery(query, id);
+  const andQueries = buildFindAllQuery(query);
   const articlesCount = await prisma.article.count({
     where: {
       AND: andQueries,
@@ -414,31 +391,12 @@ export const deleteArticle = async (slug: string, id: number) => {
 };
 
 export const getCommentsByArticle = async (slug: string, id?: number) => {
-  const queries = [];
-
-  queries.push({
-    author: {
-      demo: true,
-    },
-  });
-
-  if (id) {
-    queries.push({
-      author: {
-        id,
-      },
-    });
-  }
-
   const comments = await prisma.article.findUnique({
     where: {
       slug,
     },
     include: {
       comments: {
-        where: {
-          OR: queries,
-        },
         select: {
           id: true,
           createdAt: true,
